@@ -1039,7 +1039,272 @@ private lemma socialPrefers_dictatorial_implies_choice_dictator
 
   simpa [LinBallot.prefers, q, w] using hdict_wq.mp hsocial
 
-theorem gibbardSatterthwaite
+/-! ## Completing the Arrow bridge
+
+First establish rationality of the pair-choice relation on the agenda. Then
+extend it outside the agenda and break individual indifferences using a fixed
+strict ballot. This produces a welfare function on the full weak-profile domain
+of `arrow`, without assuming an Arrow principle for the induced relation.
+-/
+
+omit [Nonempty ι] in
+private lemma top_choice_contract
+    (g : StrictSocialChoiceFunction ι σ) (X : Finset σ)
+    (hchoose : ChoosesFrom g X) (hnm : NonManipulable g X)
+    (P : StrictProfile ι σ) (S T : Finset σ) (hTS : T ⊆ S)
+    {a : σ} (ha : a ∈ T) (hchoice : g (topProfile S P) = a) :
+    g (topProfile T P) = a := by
+  have hm := monotonicity g X hchoose hnm
+    (P := topProfile S P) (P' := topProfile T P) (by
+      intro i x hx
+      rw [hchoice] at hx ⊢
+      by_cases hxt : x ∈ T
+      · have hxs := hTS hxt
+        have has := hTS ha
+        simpa [topProfile, topifyLin, hxt, ha, hxs, has] using hx
+      · simp [topProfile, topifyLin, hxt, ha])
+  exact hm.trans hchoice
+
+omit [Fintype ι] [DecidableEq ι] [Nonempty ι] in
+private lemma socialPrefers_asymm
+    (g : StrictSocialChoiceFunction ι σ) (P : StrictProfile ι σ)
+    {a b : σ} (hab : socialPrefers g P a b) : ¬ socialPrefers g P b a := by
+  intro hba
+  apply hab.1
+  exact hab.2.symm.trans ((congrArg g (topProfile_pair_eq_swap P a b)).trans hba.2)
+
+private lemma socialPrefers_total
+    (g : StrictSocialChoiceFunction ι σ) (X : Finset σ)
+    (hchoose : ChoosesFrom g X) (honto : OntoOn g X)
+    (hnm : NonManipulable g X) (P : StrictProfile ι σ)
+    {a b : σ} (ha : a ∈ X) (hb : b ∈ X) (hab : a ≠ b) :
+    socialPrefers g P a b ∨ socialPrefers g P b a := by
+  have h := swf_binary_choice_mem_pair g X hchoose honto hnm P a b ha hb
+  simp only [Finset.mem_insert, Finset.mem_singleton] at h
+  rcases h with h | h
+  · exact Or.inl ⟨hab, h⟩
+  · exact Or.inr ⟨hab.symm, (congrArg g (topProfile_pair_eq_swap P b a)).trans h⟩
+
+omit [Nonempty ι] in
+private lemma socialPrefers_trans
+    (g : StrictSocialChoiceFunction ι σ) (X : Finset σ)
+    (hchoose : ChoosesFrom g X) (honto : OntoOn g X)
+    (hnm : NonManipulable g X) (P : StrictProfile ι σ)
+    {a b c : σ} (ha : a ∈ X) (hb : b ∈ X) (hc : c ∈ X)
+    (hab : socialPrefers g P a b) (hbc : socialPrefers g P b c) :
+    socialPrefers g P a c := by
+  have hac : a ≠ c := by
+    rintro rfl
+    exact socialPrefers_asymm g P hab hbc
+  let S : Finset σ := {a, b, c}
+  have hS : S ⊆ X := by
+    intro x hx
+    simp only [S, Finset.mem_insert, Finset.mem_singleton] at hx
+    rcases hx with rfl | rfl | rfl <;> assumption
+  have hw := top_unanimity g X S hchoose honto hnm (by simp [S]) hS P
+  simp only [S, Finset.mem_insert, Finset.mem_singleton] at hw
+  rcases hw with hw | hw | hw
+  · exact ⟨hac, top_choice_contract g X hchoose hnm P S {a, c}
+      (by intro x hx; simp only [Finset.mem_insert, Finset.mem_singleton] at hx
+          rcases hx with rfl | rfl <;> simp [S]) (by simp) hw⟩
+  · have h := top_choice_contract g X hchoose hnm P S {a, b}
+      (by intro x hx; simp only [Finset.mem_insert, Finset.mem_singleton] at hx
+          rcases hx with rfl | rfl <;> simp [S]) (by simp : b ∈ ({a, b} : Finset σ)) hw
+    exact False.elim (hab.1 (hab.2.symm.trans h))
+  · have h := top_choice_contract g X hchoose hnm P S {b, c}
+      (by intro x hx; simp only [Finset.mem_insert, Finset.mem_singleton] at hx
+          rcases hx with rfl | rfl <;> simp [S]) (by simp : c ∈ ({b, c} : Finset σ)) hw
+    exact False.elim (hbc.1 (hbc.2.symm.trans h))
+
+/-- Extend the rational pair-choice relation outside the agenda using a fixed
+ballot. All agenda alternatives are ranked above all outside alternatives. -/
+private noncomputable def inducedBallot
+    (g : StrictSocialChoiceFunction ι σ) (X : Finset σ)
+    (hchoose : ChoosesFrom g X) (honto : OntoOn g X)
+    (hnm : NonManipulable g X) (L : LinBallot σ) (P : StrictProfile ι σ) :
+    LinBallot σ where
+  lt x y := if x ∈ X then
+      if y ∈ X then socialPrefers g P y x else False
+    else if y ∈ X then True else L.lt x y
+  irrefl := by
+    intro x
+    by_cases hx : x ∈ X <;> simp [hx, socialPrefers, L.irrefl]
+  trans := by
+    intro x y z
+    by_cases hx : x ∈ X <;> by_cases hy : y ∈ X <;> by_cases hz : z ∈ X
+    all_goals simp only [hx, hy, hz, ↓reduceIte]
+    · intro hxy hyz
+      exact socialPrefers_trans g X hchoose honto hnm P hz hy hx hyz hxy
+    all_goals first | tauto | exact fun hxy hyz => L.trans hxy hyz
+  total := by
+    intro x y hxy
+    by_cases hx : x ∈ X <;> by_cases hy : y ∈ X
+    all_goals simp only [hx, hy, ↓reduceIte]
+    · exact socialPrefers_total g X hchoose honto hnm P hy hx hxy.symm
+    · tauto
+    · tauto
+    · exact L.total hxy
+
+/-- Break weak-preference ties with a fixed ballot. Strict comparisons are
+preserved, and each comparison depends only on the original pairwise order. -/
+private def strictify (L : LinBallot σ) (R : Preference σ) : LinBallot σ where
+  lt x y := R y x ∧ (¬ R x y ∨ L.lt x y)
+  irrefl := by
+    intro x h
+    exact h.2.elim (fun hn => hn h.1) (L.irrefl x)
+  trans := by
+    intro x y z hxy hyz
+    refine ⟨R.trans hyz.1 hxy.1, ?_⟩
+    by_cases hxz : R x z
+    · right
+      have hyx : R x y := R.trans hxz hyz.1
+      have hzy : R y z := R.trans hxy.1 hxz
+      exact L.trans (hxy.2.resolve_left (not_not.mpr hyx))
+        (hyz.2.resolve_left (not_not.mpr hzy))
+    · exact Or.inl hxz
+  total := by
+    intro x y hxy
+    by_cases hRxy : R x y <;> by_cases hRyx : R y x
+    · rcases L.total hxy with h | h
+      · exact Or.inl ⟨hRyx, Or.inr h⟩
+      · exact Or.inr ⟨hRxy, Or.inr h⟩
+    · exact Or.inr ⟨hRxy, Or.inl hRyx⟩
+    · exact Or.inl ⟨hRyx, Or.inl hRxy⟩
+    · exact False.elim ((R.total x y).elim hRxy hRyx)
+
+private lemma strictify_toPreference (L B : LinBallot σ) :
+    strictify L B.toPreference = B := by
+  have hrel : (strictify L B.toPreference).lt = B.lt := by
+    funext x y
+    apply propext
+    change ((y = x ∨ B.lt x y) ∧ (¬ (x = y ∨ B.lt y x) ∨ L.lt x y)) ↔ B.lt x y
+    constructor
+    · intro h
+      rcases h.1 with rfl | hxy
+      · exact False.elim (h.2.elim (fun hn => hn (Or.inl rfl)) (L.irrefl _))
+      · exact hxy
+    · intro h
+      refine ⟨Or.inr h, Or.inl ?_⟩
+      rintro (rfl | hback)
+      · exact B.irrefl _ h
+      · exact B.irrefl _ (B.trans h hback)
+  have ext : ∀ A B : LinBallot σ, A.lt = B.lt → A = B := by
+    intro A B h
+    cases A
+    cases B
+    cases h
+    rfl
+  exact ext _ _ hrel
+
+omit [Fintype ι] [DecidableEq ι] [Nonempty ι] in
+private lemma strictify_agrees
+    (L : LinBallot σ) {R S : Profile ι σ} {a b : σ}
+    (h : PairwiseAgreesOn R S a b) :
+    StrictProfile.PairwiseAgreesOn (fun i => strictify L (R i))
+      (fun i => strictify L (S i)) a b := by
+  intro i
+  have hw := (h i).1
+  have hab : (strictify L (R i)).prefers a b ↔ (strictify L (S i)).prefers a b := by
+    change (R i a b ∧ (¬ R i b a ∨ L.lt b a)) ↔
+      (S i a b ∧ (¬ S i b a ∨ L.lt b a))
+    rw [hw.1, hw.2]
+  have hba : (strictify L (R i)).prefers b a ↔ (strictify L (S i)).prefers b a := by
+    change (R i b a ∧ (¬ R i a b ∨ L.lt a b)) ↔
+      (S i b a ∧ (¬ S i a b ∨ L.lt a b))
+    rw [hw.1, hw.2]
+  refine ⟨⟨?_, ?_⟩, ?_, ?_⟩
+  · change (a = b ∨ _) ↔ (a = b ∨ _)
+    exact or_congr Iff.rfl hab
+  · change (b = a ∨ _) ↔ (b = a ∨ _)
+    exact or_congr Iff.rfl hba
+  · exact (LinBallot.toPreference_strictPref_iff _).trans
+      (hab.trans (LinBallot.toPreference_strictPref_iff _).symm)
+  · exact (LinBallot.toPreference_strictPref_iff _).trans
+      (hba.trans (LinBallot.toPreference_strictPref_iff _).symm)
+
+private noncomputable def arrowLift
+    (g : StrictSocialChoiceFunction ι σ) (X : Finset σ)
+    (hchoose : ChoosesFrom g X) (honto : OntoOn g X)
+    (hnm : NonManipulable g X) (L : LinBallot σ) : SocialWelfareFunction ι σ :=
+  fun R => (inducedBallot g X hchoose honto hnm L (fun i => strictify L (R i))).toPreference
+
+private lemma arrowLift_strict
+    (g : StrictSocialChoiceFunction ι σ) (X : Finset σ)
+    (hchoose : ChoosesFrom g X) (honto : OntoOn g X)
+    (hnm : NonManipulable g X) (L : LinBallot σ) (R : Profile ι σ)
+    {a b : σ} (ha : a ∈ X) (hb : b ∈ X) :
+    (arrowLift g X hchoose honto hnm L R).StrictPref a b ↔
+      socialPrefers g (fun i => strictify L (R i)) a b := by
+  rw [arrowLift, LinBallot.toPreference_strictPref_iff]
+  change (if b ∈ X then if a ∈ X then _ else False else if a ∈ X then True else _) ↔ _
+  simp [ha, hb]
+
+private lemma arrowLift_weak
+    (g : StrictSocialChoiceFunction ι σ) (X : Finset σ)
+    (hchoose : ChoosesFrom g X) (honto : OntoOn g X)
+    (hnm : NonManipulable g X) (L : LinBallot σ) (R : Profile ι σ)
+    {a b : σ} (ha : a ∈ X) (hb : b ∈ X) :
+    arrowLift g X hchoose honto hnm L R a b ↔
+      a = b ∨ socialPrefers g (fun i => strictify L (R i)) a b := by
+  change (a = b ∨ (inducedBallot g X hchoose honto hnm L _).lt b a) ↔ _
+  simp only [inducedBallot, ha, hb, ↓reduceIte]
+
+/-- The actual Arrow bridge: the induced strict relation is dictatorial under
+feasibility, onto-ness, strategy-proofness and the three-alternative bound.
+No external Arrow-style premise is required. -/
+theorem socialPrefers_dictatorial
+    (g : StrictSocialChoiceFunction ι σ) (X : Finset σ)
+    (hchoose : ChoosesFrom g X) (honto : OntoOn g X)
+    (hnm : NonManipulable g X) (hX : 3 ≤ X.card) :
+    StrictSocialRelation.DictatorialOn (socialPrefers g) X := by
+  classical
+  obtain ⟨a₀, ha₀⟩ := Finset.card_pos.mp (show 0 < X.card by omega)
+  obtain ⟨P₀, _⟩ := honto a₀ ha₀
+  let L : LinBallot σ := P₀ (Classical.choice ‹Nonempty ι›)
+  let F := arrowLift g X hchoose honto hnm L
+  have hp : ParetoOn F X := by
+    intro a b ha hb R hall
+    apply (arrowLift_strict g X hchoose honto hnm L R ha hb).mpr
+    apply socialPrefers_pareto g X hchoose honto hnm a b ha hb
+    intro i
+    exact ⟨(hall i).1, Or.inl (hall i).2⟩
+  have hiia : IIAOn F X := by
+    intro R S a b ha hb hag
+    have h := socialPrefers_iia g X hchoose honto hnm
+      (fun i => strictify L (R i)) (fun i => strictify L (S i))
+      a b ha hb (strictify_agrees L hag)
+    refine ⟨⟨?_, ?_⟩, ?_, ?_⟩
+    · exact (arrowLift_weak g X hchoose honto hnm L R ha hb).trans
+        ((or_congr Iff.rfl h.1).trans (arrowLift_weak g X hchoose honto hnm L S ha hb).symm)
+    · exact (arrowLift_weak g X hchoose honto hnm L R hb ha).trans
+        ((or_congr Iff.rfl h.2).trans (arrowLift_weak g X hchoose honto hnm L S hb ha).symm)
+    · exact (arrowLift_strict g X hchoose honto hnm L R ha hb).trans
+        (h.1.trans (arrowLift_strict g X hchoose honto hnm L S ha hb).symm)
+    · exact (arrowLift_strict g X hchoose honto hnm L R hb ha).trans
+        (h.2.trans (arrowLift_strict g X hchoose honto hnm L S hb ha).symm)
+  obtain ⟨i, hi⟩ := arrow hp hiia hX
+  have hforward : ∀ P : StrictProfile ι σ, ∀ a b : σ,
+      a ∈ X → b ∈ X → (P i).prefers a b → socialPrefers g P a b := by
+    intro P a b ha hb hab
+    have h := hi (weakProfileOf P) a b ha hb
+      ((LinBallot.toPreference_strictPref_iff (P i)).mpr hab)
+    have h' := (arrowLift_strict g X hchoose honto hnm L (weakProfileOf P) ha hb).mp h
+    have heq : (fun j => strictify L (weakProfileOf P j)) = P := by
+      funext j
+      exact strictify_toPreference L (P j)
+    simpa only [heq] using h'
+  refine ⟨i, ?_⟩
+  intro P a b ha hb
+  constructor
+  · intro hab
+    rcases (P i).total hab.1 with hba | hab'
+    · exact False.elim (socialPrefers_asymm g P hab (hforward P b a hb ha hba))
+    · exact hab'
+  · exact hforward P a b ha hb
+
+
+/-- The conditional reduction, retained for callers supplying their own Arrow principle. -/
+theorem gibbardSatterthwaite_of_arrow
     (g : StrictSocialChoiceFunction ι σ) (X : Finset σ)
     (hchoose : ChoosesFrom g X)
     (honto : OntoOn g X)
@@ -1057,6 +1322,20 @@ theorem gibbardSatterthwaite
   have hDict : StrictSocialRelation.DictatorialOn (socialPrefers g) X :=
     harrow hPareto hIIA
   exact socialPrefers_dictatorial_implies_choice_dictator g X hchoose honto hnm hDict
+
+/-- Gibbard--Satterthwaite on a finite agenda with at least three alternatives.
+A feasible, onto, non-manipulable strict-ballot choice rule is dictatorial.
+The required Arrow principle is proved by `socialPrefers_dictatorial` above,
+rather than assumed as an additional premise. -/
+theorem gibbardSatterthwaite
+    (g : StrictSocialChoiceFunction ι σ) (X : Finset σ)
+    (hchoose : ChoosesFrom g X)
+    (honto : OntoOn g X)
+    (hnm : NonManipulable g X)
+    (hX : 3 ≤ X.card) :
+    IsChoiceDictatorship g X := by
+  exact socialPrefers_dictatorial_implies_choice_dictator g X hchoose honto hnm
+    (socialPrefers_dictatorial g X hchoose honto hnm hX)
 
 end TopUnanimityAndStrictRoute
 

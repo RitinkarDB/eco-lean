@@ -427,9 +427,11 @@ noncomputable def worstSet [Fintype ι] [DecidableEq ι]
 The idea is standard.
 Assume every individual makes `b` extremal but society does not.
 Then there are distinct `a,c` with a weak social chain `a ≽ b ≽ c`.
-Modify every individual's order by inserting `b` relative to `a,c` in a way
-that preserves pairwise information away from `b` but forces society to have
-`c P a` by Pareto. IIA transports the social weak relations `a ≽ b` and
+Modify every individual's order with `makeabove (R j) a c`, moving `c`
+above `a`. The resulting unanimous strict comparison `c ≻ a` gives the
+same social comparison by Pareto. The order gadgets preserve the `a,b`
+comparisons; extremality and the local claims `H1` and `H2` preserve the
+`b,c` comparisons. IIA transports the social weak relations `a ≽ b` and
 `b ≽ c` to the new profile, yielding `a ≽ c`, contradiction.
 -/
 
